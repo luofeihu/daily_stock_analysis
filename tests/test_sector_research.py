@@ -193,6 +193,50 @@ class SectorResearchTests(unittest.TestCase):
             import_standard_daily_bars(self.payload, io.StringIO(data + data.splitlines()[1] + "\n"),
                                        amount_multiplier=1)
 
+    def retrospective_payload(self):
+        self.payload["market"]["cohort"]["selection_mode"] = "retrospective_sample"
+        selection = self.payload["evidence"][0]
+        selection["source_type"] = "assumption"
+        selection["status"] = "estimated"
+        selection["observed_at"] = self.payload["as_of"]
+        selection["published_at"] = self.payload["as_of"]
+        return self.payload
+
+    def test_retrospective_sample_metrics_not_historical_signal(self):
+        payload = self.retrospective_payload()
+        market = analyze(payload)["market"]
+        self.assertEqual(market["status"], "estimated")
+        self.assertEqual(market["stage"], "retrospective_observation_only")
+        self.assertEqual(market["cohort_selection_mode"], "retrospective_sample")
+        self.assertEqual(market["current"]["turnover"], 70)
+        self.assertTrue(all(row["role"] == "not_evaluated_retrospective_sample" for row in market["candidates"]))
+        # An invalid or absent market observation is not repaired by the sample mode.
+        payload["market"]["current"]["members"].pop()
+        self.assertNotIn("stage", analyze(payload)["market"])
+
+    def test_retrospective_requires_explicit_assumption(self):
+        self.payload["market"]["cohort"]["selection_mode"] = "retrospective_sample"
+        with self.assertRaisesRegex(ValueError, "assumption evidence"):
+            analyze(self.payload)
+
+    def test_strict_cli_health_exit_retains_diagnostic_json(self):
+        good = subprocess.run([sys.executable, "main.py", "sector-research", str(FIXTURE),
+                               "--require-point-in-time-market"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(good.returncode, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "replay.json"
+            path.write_text(json.dumps(self.retrospective_payload()))
+            replay = subprocess.run([sys.executable, "main.py", "sector-research", str(path),
+                                     "--require-point-in-time-market"], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(replay.returncode, 3)
+            self.assertEqual(json.loads(replay.stdout)["market"]["stage"], "retrospective_observation_only")
+            self.payload["market"]["current"]["members"].pop()
+            path.write_text(json.dumps(self.payload))
+            missing = subprocess.run([sys.executable, "main.py", "sector-research", str(path),
+                                      "--require-point-in-time-market"], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(missing.returncode, 3)
+            self.assertEqual(json.loads(missing.stdout)["market"]["status"], "missing")
+
     def test_cli_entry_point(self):
         p = subprocess.run(
             [sys.executable, "-m", "src.sector_research", str(FIXTURE)],

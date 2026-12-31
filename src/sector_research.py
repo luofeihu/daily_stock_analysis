@@ -369,9 +369,17 @@ def market_report(market: dict, evidence: Evidence, currency: str) -> dict:
                                       "stale" if current_close < expected_close else "missing")
         if prior_close >= current_close or prior_close.date() == current_close.date():
             raise ValueError("require distinct ordered trading sessions")
-        cohort_proof = evidence.require(cohort["evidence_id"], known_by=prior_close, actual=True)
-        if timestamp(cohort_proof["observed_at"]) > prior_close:
-            raise ResearchUnavailable("cohort was not observed by prior close")
+        selection_mode = cohort.get("selection_mode", "point_in_time")
+        if selection_mode == "retrospective_sample":
+            cohort_proof = evidence.require(cohort["evidence_id"])
+            if cohort_proof["source_type"] != "assumption":
+                raise ValueError("retrospective sample requires explicit assumption evidence")
+        elif selection_mode == "point_in_time":
+            cohort_proof = evidence.require(cohort["evidence_id"], known_by=prior_close, actual=True)
+            if timestamp(cohort_proof["observed_at"]) > prior_close:
+                raise ResearchUnavailable("cohort was not observed by prior close")
+        else:
+            raise ValueError("unknown cohort selection_mode")
         if not market["universe"] or market["currency"] != currency:
             raise ValueError("market universe and currency must match research input")
         if any(market[key]["universe"] != market["universe"] or market[key]["currency"] != currency
@@ -402,12 +410,17 @@ def market_report(market: dict, evidence: Evidence, currency: str) -> dict:
                                "turnover_ratio": growth, "current_sector_turnover_share": c["turnover"] / curr["turnover"],
                                "role": role})
         candidates.sort(key=lambda c: (-c["current_relative_return"], -c["current_sector_turnover_share"], c["code"]))
+        if selection_mode == "retrospective_sample":
+            for candidate in candidates:
+                candidate["role"] = "not_evaluated_retrospective_sample"
+            stage = "retrospective_observation_only"
         # Do not reuse ETF values as part of turnover stage or add them to financing/other flows.
         etfs = etf_report(market.get("etfs", []), evidence, prior_close, current_close)
         for row in (prev, curr):
             del row["members"]
         return {"status": quality([cohort_proof, prev["evidence"], curr["evidence"]]), "universe": market["universe"],
                 "currency": currency, "cohort_id": cohort["id"], "cohort_size": len(members),
+                "cohort_selection_mode": selection_mode,
                 "cohort_evidence": cohort_proof, "prior": prev, "current": curr, "turnover_share_ratio": ratio,
                 "stage": stage, "candidates": candidates, "etfs": etfs,
                 "note": "Turnover is not net inflow; equal-weight cohort return is not an official sector index."}
@@ -442,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("input", type=Path, help="point-in-time sector research JSON")
     parser.add_argument("--daily-bars", type=Path, help="optional standardized DSA daily-bar CSV")
     parser.add_argument("--amount-multiplier", type=float, help="verified CSV source amount unit scale")
+    parser.add_argument("--require-point-in-time-market", action="store_true",
+                        help="emit JSON but exit 3 unless market has complete primary point-in-time evidence")
     args = parser.parse_args(argv)
     if (args.daily_bars is None) != (args.amount_multiplier is None):
         parser.error("--daily-bars and --amount-multiplier must be supplied together")
@@ -455,6 +470,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         parser.exit(2, f"invalid sector research input: {exc}\n")
+    market = report["market"]
+    if args.require_point_in_time_market and (
+        market["status"] != "available" or market.get("cohort_selection_mode") != "point_in_time"
+    ):
+        return 3
     return 0
 
 

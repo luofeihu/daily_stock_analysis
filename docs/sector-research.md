@@ -13,7 +13,7 @@ python -m src.sector_research docs/examples/sector_research.synthetic.json
 python -m unittest tests.test_sector_research tests.test_market_phase_prompt
 ```
 
-示例数据和公司均为虚构；其中 primary 是用于测试来源分级逻辑的标签，不代表真实文件。退出码 0 表示报告成功生成，不代表每个数据块可用；查阅各块 `status`、`reason`。2 表示输入格式/口径非法或文件读取失败。不要将实际研究数据、带授权的源 URL、账户信息写到公开仓库。
+示例数据和公司均为虚构；其中 primary 是用于测试来源分级逻辑的标签，不代表真实文件。退出码 0 表示报告成功生成，不代表每个数据块可用；查阅各块 `status`、`reason`。2 表示输入格式/口径非法或文件读取失败。显式加 `--require-point-in-time-market`，当行情不是完整、原始证据支持的 point_in_time 样本时仍输出 JSON 诊断，但退出 3，便于生产任务门禁。该选项只校验行情块，不能代替产业/ETF 数据验收。不要将实际研究数据、带授权的源 URL、账户信息写到公开仓库。
 
 ## 从现有 DSA 数据转换
 
@@ -56,6 +56,18 @@ python main.py sector-research INPUT.json --daily-bars daily.csv --amount-multip
 ```
 
 程序只用 CSV 替换对应两日成员数据，不改变 JSON 中的分母、基准、证据或场景；不能把错误日期、重复标的、不同批次、估算成交额或缺失值填成零。输出 `market.daily_bar_import` 明示覆盖数与排除原因，任一成员缺失即不输出量能阶段/接力。实际量纲按 provider 文档、实测和完整交易日确认；例如 Efinance 的日线 amount 与 `get_market_stats().total_amount` 使用的亿单位必须分别转换。当前分支 `YfinanceFetcher` 的 amount 用 volume×close **估算**，不可标 available；部分源在 amount 缺失时也会填 0，须标 missing，不能直接当实际成交额。若涨跌幅由历史收盘计算，必须有真实上一交易日收盘，不能把首行 fillna(0) 当实测。
+
+### 回顾性工程样本与生产门禁
+
+有日期明确的公开收盘报价、但没有事先冻结的成分名单时，仅能做描述性工程回放。在 `cohort.selection_mode` 显式填 `retrospective_sample`，对应证据必须是 `assumption`（样本选择在当前研究时刻发生）。此时程序照常复算成交额占比、广度、相对收益，但不会产生历史阶段或接力信号：`stage=retrospective_observation_only`，所有候选 `role=not_evaluated_retrospective_sample`，整体状态 estimated。缺失、时间不匹配、未来来源等检查继续生效。默认严格模式 point_in_time 不变，事后选股不能冒充事前候选。
+
+可使用交易所公开收盘报表（优先）或带交易日/完整收盘/统一市场统计口径的媒体报价（标 secondary）做离线导入；成交额分母保持同一市场范围，明确币种及金额单位。二手报道只用于低级别证据复算，不代替交易所原始行情。实际抓取失败时保留 missing/fetch_failed，不用其他日期代替。若不知道原始发布时间，录入实际捕获时刻作为 published_at，不回填假想历史时刻。对于无人值守工作流：
+
+```sh
+python main.py sector-research INPUT.json --daily-bars daily.csv --amount-multiplier 1 --require-point-in-time-market
+```
+
+只有完整、原始行情证据支持、事先冻结成分的报告才退出 0；二手或事后样本退出 3（JSON 仍可查看），不是交易授权。即使通过此门禁，也不代表真实行情接口已接通或行业商用验证通过。
 
 下载最新日线并不能获得历史发布日期。历史回放必须保留当时快照的已知时间（含修订/补报）；没有可靠的已知时间就标 missing，不做假回测。当前入口不会自动获取数据，也不会替用户猜测成员、市场分母或标记证据真伪。
 
