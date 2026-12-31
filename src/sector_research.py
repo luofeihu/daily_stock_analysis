@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import copy
+import csv
 import json
 import math
 from datetime import datetime
@@ -238,6 +240,67 @@ def member_from_daily_bar(code: str, row: dict, *, session_close: str, amount_mu
             "return": number(row["pct_chg"], -100) / 100}
 
 
+def import_standard_daily_bars(payload: dict, stream, *, amount_multiplier: float) -> dict:
+    """Fill the two existing snapshot member lists from a standard DSA CSV.
+
+    A batch is pinned to the snapshot evidence ID; imputed/estimated turnover or
+    returns are excluded rather than silently classified as observed market data.
+    """
+    result = copy.deepcopy(payload)
+    market = result["market"]
+    members = set(market["cohort"]["members"])
+    snapshots = {timestamp(market[key]["session_close"]).date().isoformat(): market[key]
+                 for key in ("prior", "current")}
+    if len(snapshots) != 2:
+        raise ValueError("require two distinct snapshot dates")
+    if number(amount_multiplier, 0) == 0:
+        raise ValueError("amount multiplier must be positive")
+    for snapshot in snapshots.values():
+        snapshot["members"] = []
+    reader = csv.DictReader(stream)
+    required = {"code", "date", "amount", "pct_chg", "amount_status", "return_status", "evidence_id"}
+    if not required.issubset(reader.fieldnames or []):
+        raise ValueError("CSV missing required columns: " + ", ".join(sorted(required - set(reader.fieldnames or []))))
+    seen = set()
+    excluded = []
+    for row in reader:
+        code, day = row["code"], row["date"]
+        if code not in members or day not in snapshots:
+            continue
+        key = (code, day)
+        if key in seen:
+            raise ValueError(f"duplicate daily-bar row: {code} {day}")
+        seen.add(key)
+        snapshot = snapshots[day]
+        if row["evidence_id"] != snapshot["evidence_id"]:
+            excluded.append({"code": code, "date": day, "reason": "evidence batch mismatch"})
+            continue
+        if row["amount_status"] != "available" or row["return_status"] != "available":
+            excluded.append({"code": code, "date": day, "reason": "amount or return not observed"})
+            continue
+        try:
+            member = member_from_daily_bar(
+                code, dict(row, amount=float(row["amount"]), pct_chg=float(row["pct_chg"])),
+                session_close=snapshot["session_close"], amount_multiplier=amount_multiplier,
+            )
+        except (ValueError, TypeError) as exc:
+            excluded.append({"code": code, "date": day, "reason": f"invalid daily bar: {exc}"})
+            continue
+        snapshot["members"].append(member)
+    for day, snapshot in snapshots.items():
+        found = {row["code"] for row in snapshot["members"]}
+        for code in sorted(members - found):
+            if (code, day) not in seen:
+                excluded.append({"code": code, "date": day, "reason": "missing daily bar"})
+    market["daily_bar_import"] = {
+        "status": "partial" if excluded else "available",
+        "expected_rows": len(members) * len(snapshots),
+        "imported_rows": sum(len(s["members"]) for s in snapshots.values()),
+        "excluded": excluded,
+    }
+    return result
+
+
 def _window(row: dict, members: set[str], evidence: Evidence) -> dict:
     close = timestamp(row["session_close"])
     if close > evidence.cutoff or row["full_session"] is not True:
@@ -362,22 +425,32 @@ def analyze(payload: dict) -> dict:
     if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha() or not currency.isupper():
         raise ValueError("currency must be a three-letter uppercase code")
     events = events_report(payload.get("events", []), evidence)
+    market_result = market_report(payload.get("market", {}), evidence, currency)
+    if "daily_bar_import" in payload.get("market", {}):
+        market_result["daily_bar_import"] = payload["market"]["daily_bar_import"]
     return {
         "schema_version": SCHEMA_VERSION, "sector": payload["sector"], "as_of": payload["as_of"],
         "currency": currency, "purpose": "scenario and observation research only; not investment advice",
         "events": events, "project_progress": project_progress(events),
         "scenarios": scenario_report(payload.get("scenarios", []), evidence),
-        "market": market_report(payload.get("market", {}), evidence, currency),
+        "market": market_result,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="point-in-time sector research JSON")
+    parser.add_argument("--daily-bars", type=Path, help="optional standardized DSA daily-bar CSV")
+    parser.add_argument("--amount-multiplier", type=float, help="verified CSV source amount unit scale")
     args = parser.parse_args(argv)
+    if (args.daily_bars is None) != (args.amount_multiplier is None):
+        parser.error("--daily-bars and --amount-multiplier must be supplied together")
     try:
         with args.input.open(encoding="utf-8") as stream:
             payload = json.load(stream)
+        if args.daily_bars:
+            with args.daily_bars.open(encoding="utf-8-sig", newline="") as stream:
+                payload = import_standard_daily_bars(payload, stream, amount_multiplier=args.amount_multiplier)
         report = analyze(payload)
         print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:

@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """Deterministic sector research tests; all inputs are synthetic."""
 import copy
+import io
 import json
+import tempfile
 from pathlib import Path
 import subprocess
 import sys
 import unittest
 
-from src.sector_research import analyze, member_from_daily_bar, ResearchUnavailable
+from src.sector_research import analyze, member_from_daily_bar, ResearchUnavailable, import_standard_daily_bars
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "docs" / "examples" / "sector_research.synthetic.json"
@@ -147,6 +149,49 @@ class SectorResearchTests(unittest.TestCase):
         with self.assertRaises(ResearchUnavailable):
             member_from_daily_bar("DEMO", {"date": "2025-01-06", "amount": 1, "pct_chg": 2},
                                   session_close="2025-01-07T15:00:00+08:00", amount_multiplier=1)
+
+    def standard_csv(self):
+        header = "code,date,amount,pct_chg,amount_status,return_status,evidence_id"
+        lines = [header]
+        for key in ("prior", "current"):
+            snap = self.payload["market"][key]
+            for member in snap["members"]:
+                lines.append(f'{member["code"]},{snap["session_close"][:10]},{member["turnover"]},'
+                             f'{member["return"] * 100},available,available,{snap["evidence_id"]}')
+        return "\n".join(lines) + "\n"
+
+    def test_daily_csv_actual_amount_import(self):
+        data = self.standard_csv()
+        imported = import_standard_daily_bars(self.payload, io.StringIO(data), amount_multiplier=1)
+        actual = analyze(imported)["market"]
+        self.assertEqual(actual["daily_bar_import"]["imported_rows"], 6)
+        self.assertEqual(actual["stage"], "expansion_candidate")
+        self.assertAlmostEqual(actual["turnover_share_ratio"], analyze(self.payload)["market"]["turnover_share_ratio"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "daily.csv"
+            path.write_text(data)
+            run = subprocess.run([sys.executable, "main.py", "sector-research", str(FIXTURE),
+                                  "--daily-bars", str(path), "--amount-multiplier", "1"],
+                                 cwd=ROOT, check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(run.stdout)["market"], actual)
+
+    def test_daily_csv_excludes_imputed_and_untimed_bars(self):
+        data = self.standard_csv().replace("available,available,current", "estimated,available,current", 1)
+        imported = import_standard_daily_bars(self.payload, io.StringIO(data), amount_multiplier=1)
+        actual = analyze(imported)["market"]
+        self.assertEqual(actual["status"], "missing")
+        self.assertNotIn("stage", actual)
+        self.assertEqual(actual["daily_bar_import"]["imported_rows"], 5)
+        self.assertEqual(actual["daily_bar_import"]["excluded"][0]["reason"], "amount or return not observed")
+        data = self.standard_csv().replace("available,available,current", "available,available,wrong-batch", 1)
+        actual = analyze(import_standard_daily_bars(self.payload, io.StringIO(data), amount_multiplier=1))["market"]
+        self.assertEqual(actual["daily_bar_import"]["excluded"][0]["reason"], "evidence batch mismatch")
+
+    def test_daily_csv_duplicate_rows_rejected(self):
+        data = self.standard_csv()
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            import_standard_daily_bars(self.payload, io.StringIO(data + data.splitlines()[1] + "\n"),
+                                       amount_multiplier=1)
 
     def test_cli_entry_point(self):
         p = subprocess.run(

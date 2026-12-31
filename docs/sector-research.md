@@ -39,6 +39,24 @@ member = member_from_daily_bar(
 
 成交额分母同样按来源实际单位换算；指数涨幅原始百分数除以100。将转换结果写入对应快照 members，保存源与时间，执行 CLI。
 
+### 批量导入标准日线表
+
+已有 DSA DataFrame（或其 CSV 导出）可以直接进入 CLI，无须手工写每个 member。先填写 JSON 中固定成分、两个完整交易日、全市场分母、基准收益、每个快照的 evidence_id 和对应真实来源/公开时刻；再按下列格式导出 CSV（列名严格，代码保持字符串，日期 YYYY-MM-DD）：
+
+```csv
+code,date,amount,pct_chg,amount_status,return_status,evidence_id
+DEMO-A,2025-01-06,20,3,available,available,prior
+DEMO-A,2025-01-07,40,5,available,available,current
+```
+
+这两行只是虚构格式示例，完整导入需为每个成分、每个交易日提供一行。两日需属于相同的市场和成交额单位。执行：
+
+```sh
+python main.py sector-research INPUT.json --daily-bars daily.csv --amount-multiplier 1
+```
+
+程序只用 CSV 替换对应两日成员数据，不改变 JSON 中的分母、基准、证据或场景；不能把错误日期、重复标的、不同批次、估算成交额或缺失值填成零。输出 `market.daily_bar_import` 明示覆盖数与排除原因，任一成员缺失即不输出量能阶段/接力。实际量纲按 provider 文档、实测和完整交易日确认；例如 Efinance 的日线 amount 与 `get_market_stats().total_amount` 使用的亿单位必须分别转换。当前分支 `YfinanceFetcher` 的 amount 用 volume×close **估算**，不可标 available；部分源在 amount 缺失时也会填 0，须标 missing，不能直接当实际成交额。若涨跌幅由历史收盘计算，必须有真实上一交易日收盘，不能把首行 fillna(0) 当实测。
+
 下载最新日线并不能获得历史发布日期。历史回放必须保留当时快照的已知时间（含修订/补报）；没有可靠的已知时间就标 missing，不做假回测。当前入口不会自动获取数据，也不会替用户猜测成员、市场分母或标记证据真伪。
 
 ## 输入契约（schema_version=1）
