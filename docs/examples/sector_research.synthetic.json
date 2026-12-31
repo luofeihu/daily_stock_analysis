@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "sector": "synthetic research demo (not a real industry)",
+  "currency": "CNY",
+  "as_of": "2025-01-07T18:00:00+08:00",
+  "evidence": [
+    {
+      "id": "cohort",
+      "source_type": "primary",
+      "source": "synthetic://cohort",
+      "observed_at": "2025-01-05T12:00:00+08:00",
+      "published_at": "2025-01-05T12:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "prior",
+      "source_type": "primary",
+      "source": "synthetic://prior",
+      "observed_at": "2025-01-06T15:00:00+08:00",
+      "published_at": "2025-01-06T15:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "current",
+      "source_type": "primary",
+      "source": "synthetic://current",
+      "observed_at": "2025-01-07T15:00:00+08:00",
+      "published_at": "2025-01-07T15:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "baseline",
+      "source_type": "primary",
+      "source": "synthetic://baseline",
+      "observed_at": "2025-01-05T12:00:00+08:00",
+      "published_at": "2025-01-05T12:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "scenario",
+      "source_type": "assumption",
+      "source": "synthetic://scenario",
+      "observed_at": "2025-01-05T12:00:00+08:00",
+      "published_at": "2025-01-05T12:00:00+08:00",
+      "status": "estimated"
+    },
+    {
+      "id": "event",
+      "source_type": "primary",
+      "source": "synthetic://event",
+      "observed_at": "2025-01-05T12:00:00+08:00",
+      "published_at": "2025-01-05T12:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "etf-prior-shares",
+      "source_type": "primary",
+      "source": "synthetic://etf-prior-shares",
+      "observed_at": "2025-01-06T15:00:00+08:00",
+      "published_at": "2025-01-06T15:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "etf-prior-nav",
+      "source_type": "primary",
+      "source": "synthetic://etf-prior-nav",
+      "observed_at": "2025-01-06T15:00:00+08:00",
+      "published_at": "2025-01-06T15:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "etf-current-shares",
+      "source_type": "primary",
+      "source": "synthetic://etf-current-shares",
+      "observed_at": "2025-01-07T15:00:00+08:00",
+      "published_at": "2025-01-07T18:00:00+08:00",
+      "status": "available"
+    },
+    {
+      "id": "etf-current-nav",
+      "source_type": "primary",
+      "source": "synthetic://etf-current-nav",
+      "observed_at": "2025-01-07T15:00:00+08:00",
+      "published_at": "2025-01-07T18:00:00+08:00",
+      "status": "available"
+    }
+  ],
+  "events": [
+    {
+      "id": "demo-event",
+      "project_id": "demo-project",
+      "description": "Synthetic example of a contract; no actual contract.",
+      "commercial_stage": "C2",
+      "evidence_id": "event"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "base-case",
+      "baseline_period": "2024 full year",
+      "scenario_period": "2025 full year",
+      "projects": [
+        {
+          "project_id": "demo-project",
+          "baseline_units": 1000,
+          "baseline_unit_price": 10000,
+          "baseline_delivery_ratio": 0.8,
+          "scenario_units": 1500,
+          "scenario_unit_price": 9000,
+          "scenario_delivery_ratio": 0.9,
+          "baseline_evidence_id": "baseline",
+          "scenario_evidence_id": "scenario"
+        }
+      ],
+      "companies": [
+        {
+          "company_id": "DEMO-COMPANY",
+          "project_id": "demo-project",
+          "baseline_value_share": 0.2,
+          "baseline_supplier_share": 0.3,
+          "baseline_recognition_ratio": 0.8,
+          "scenario_value_share": 0.23,
+          "scenario_supplier_share": 0.35,
+          "scenario_recognition_ratio": 0.9,
+          "baseline_evidence_id": "baseline",
+          "scenario_evidence_id": "scenario"
+        }
+      ]
+    }
+  ],
+  "market": {
+    "universe": "synthetic market",
+    "currency": "CNY",
+    "cohort": {
+      "id": "fixed-demo",
+      "members": [
+        "DEMO-A",
+        "DEMO-B",
+        "DEMO-C"
+      ],
+      "evidence_id": "cohort"
+    },
+    "prior": {
+      "session_close": "2025-01-06T15:00:00+08:00",
+      "full_session": true,
+      "market_turnover": 1000,
+      "benchmark_return": 0.01,
+      "evidence_id": "prior",
+      "members": [
+        {
+          "code": "DEMO-A",
+          "return": 0.03,
+          "turnover": 20
+        },
+        {
+          "code": "DEMO-B",
+          "return": -0.01,
+          "turnover": 10
+        },
+        {
+          "code": "DEMO-C",
+          "return": -0.02,
+          "turnover": 10
+        }
+      ],
+      "universe": "synthetic market",
+      "currency": "CNY"
+    },
+    "current": {
+      "session_close": "2025-01-07T15:00:00+08:00",
+      "full_session": true,
+      "market_turnover": 1200,
+      "benchmark_return": 0.01,
+      "evidence_id": "current",
+      "members": [
+        {
+          "code": "DEMO-A",
+          "return": 0.05,
+          "turnover": 40
+        },
+        {
+          "code": "DEMO-B",
+          "return": 0.04,
+          "turnover": 20
+        },
+        {
+          "code": "DEMO-C",
+          "return": 0.02,
+          "turnover": 10
+        }
+      ],
+      "universe": "synthetic market",
+      "currency": "CNY"
+    },
+    "etfs": [
+      {
+        "id": "DEMO-ETF",
+        "prior": {
+          "shares": 1000,
+          "nav": 1.0,
+          "shares_evidence_id": "etf-prior-shares",
+          "nav_evidence_id": "etf-prior-nav"
+        },
+        "current": {
+          "shares": 900,
+          "nav": 1.2,
+          "shares_evidence_id": "etf-current-shares",
+          "nav_evidence_id": "etf-current-nav"
+        }
+      }
+    ],
+    "expected_current_close": "2025-01-07T15:00:00+08:00"
+  }
+}

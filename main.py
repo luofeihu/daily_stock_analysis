@@ -23,6 +23,15 @@ A股自选股智能分析系统 - 主调度程序
 """
 from __future__ import annotations
 
+import sys
+
+# Explicit offline subcommand: dispatch before .env, configuration, or provider
+# imports so point-in-time research does not start any network/notification path.
+if __name__ == "__main__" and sys.argv[1:2] == ["sector-research"]:
+    from src.sector_research import main as sector_research_main
+
+    raise SystemExit(sector_research_main(sys.argv[2:]))
+
 import json
 import multiprocessing
 import os
@@ -60,7 +69,6 @@ if os.getenv("DSA_PACKAGED_ALPHASIFT_IMPORT_PROBE") == "1":
 
 import argparse
 import logging
-import sys
 import time
 import uuid
 from datetime import date, datetime, timezone, timedelta
@@ -270,6 +278,7 @@ def parse_arguments() -> argparse.Namespace:
   python main.py --single-notify    # 启用单股推送模式（每分析完一只立即推送）
   python main.py --schedule         # 启用定时任务模式
   python main.py --market-review    # 仅运行大盘复盘
+  python main.py sector-research INPUT.json  # 离线行业研究（独立入口，不调用行情/LLM/推送）
         '''
     )
 
